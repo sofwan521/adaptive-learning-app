@@ -118,6 +118,22 @@ class _SmallTeacherRepository implements TeacherRepository {
   }
 
   @override
+  Future<ClassInfo> updateClass(String classId, String name) async {
+    _throwIfFailed();
+    return ClassInfo(
+      id: classId,
+      teacherId: 'guru-1',
+      name: name,
+      joinCode: 'AB12CD',
+    );
+  }
+
+  @override
+  Future<void> deleteClass(String classId) async {
+    _throwIfFailed();
+  }
+
+  @override
   Future<ClassReport> classReport(String classId) async {
     _throwIfFailed();
     return report ??

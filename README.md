@@ -32,7 +32,8 @@ Kelompok 2 — UIN Maulana Malik Ibrahim Malang (2026).
   ditangani) + rekomendasi konsep Terbuka sekali sehari.
 - **Dasbor progres**: grafik skor kemampuan persen (fl_chart), ringkasan
   angka, bar penguasaan per konsep, riwayat kuis dengan tarik-segarkan.
-- **Kelas guru**: buat kelas (kode 6 karakter otomatis), daftar siswa
+- **Kelas guru**: buat kelas (kode 6 karakter otomatis), edit nama dan
+  hapus kelas melalui menu tiga titik (dengan konfirmasi), daftar siswa
   (skor persen, dikuasai, terakhir aktif), konsep paling sering gagal,
   detail siswa; siswa bergabung via kode di Profil (RPC `join_class`).
 - **Tahan luring**: respons masuk antrean lokal dan disinkronkan saat

@@ -8,8 +8,11 @@ import '../../../core/widgets/widgets.dart';
 import '../../../data/repositories/teacher_repository_impl.dart';
 import '../../../domain/models/class_info.dart';
 import '../../auth/application/auth_controller.dart';
+import '../application/teacher_class_controller.dart';
 
-/// Daftar kelas guru: lihat, buat (nama + kode otomatis), dan buka detail.
+enum _ClassAction { edit, delete }
+
+/// Daftar kelas guru: buat, lihat, edit nama, hapus, dan buka detail.
 class TeacherClassesScreen extends ConsumerStatefulWidget {
   const TeacherClassesScreen({super.key});
 
@@ -18,8 +21,7 @@ class TeacherClassesScreen extends ConsumerStatefulWidget {
       _TeacherClassesScreenState();
 }
 
-class _TeacherClassesScreenState
-    extends ConsumerState<TeacherClassesScreen> {
+class _TeacherClassesScreenState extends ConsumerState<TeacherClassesScreen> {
   late Future<List<ClassInfo>> _classesFuture;
 
   @override
@@ -38,24 +40,50 @@ class _TeacherClassesScreenState
     });
   }
 
-  Future<void> _showCreateDialog() async {
-    final created = await showDialog<ClassInfo>(
+  Future<void> _showClassDialog([ClassInfo? classInfo]) async {
+    final saved = await showDialog<ClassInfo>(
       context: context,
-      builder: (dialogContext) => const _CreateClassDialog(),
+      barrierDismissible: false,
+      builder: (dialogContext) => _ClassFormDialog(classInfo: classInfo),
     );
-    if (created != null) {
+    if (!mounted) return;
+    if (saved != null) {
       _reload();
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(
-            SnackBar(
-              content: Text(
-                'Kelas "${created.name}" dibuat. Kode: ${created.joinCode}',
-              ),
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              classInfo == null
+                  ? 'Kelas "${saved.name}" dibuat. Kode: ${saved.joinCode}'
+                  : 'Nama kelas berhasil diubah menjadi "${saved.name}".',
             ),
-          );
-      }
+          ),
+        );
+    }
+  }
+
+  Future<void> _showDeleteDialog(ClassInfo classInfo) async {
+    final deleted = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => _DeleteClassDialog(classInfo: classInfo),
+    );
+    if (!mounted || deleted != true) return;
+    _reload();
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(content: Text('Kelas "${classInfo.name}" berhasil dihapus.')),
+      );
+  }
+
+  void _onClassAction(_ClassAction action, ClassInfo classInfo) {
+    switch (action) {
+      case _ClassAction.edit:
+        _showClassDialog(classInfo);
+      case _ClassAction.delete:
+        _showDeleteDialog(classInfo);
     }
   }
 
@@ -67,7 +95,7 @@ class _TeacherClassesScreenState
         key: const Key('class-create-fab'),
         icon: const Icon(Icons.add),
         label: const Text('Buat Kelas'),
-        onPressed: _showCreateDialog,
+        onPressed: () => _showClassDialog(),
       ),
       body: Padding(
         padding: const EdgeInsets.all(16),
@@ -78,8 +106,7 @@ class _TeacherClassesScreenState
               child: FutureBuilder<List<ClassInfo>>(
                 future: _classesFuture,
                 builder: (context, snapshot) {
-                  if (snapshot.connectionState ==
-                      ConnectionState.waiting) {
+                  if (snapshot.connectionState == ConnectionState.waiting) {
                     return const LoadingView(
                       message: 'Memuat kelas…',
                     );
@@ -102,8 +129,7 @@ class _TeacherClassesScreenState
                     onRefresh: () async => _reload(),
                     child: ListView.separated(
                       itemCount: classes.length,
-                      separatorBuilder: (_, __) =>
-                          const SizedBox(height: 8),
+                      separatorBuilder: (_, __) => const SizedBox(height: 8),
                       itemBuilder: (context, index) {
                         final classInfo = classes[index];
                         return AppCard(
@@ -114,8 +140,7 @@ class _TeacherClassesScreenState
                             children: [
                               Expanded(
                                 child: Column(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.start,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
                                       classInfo.name,
@@ -127,14 +152,28 @@ class _TeacherClassesScreenState
                                     Text(
                                       '${classInfo.memberCount} siswa • '
                                       'Kode: ${classInfo.joinCode}',
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .bodySmall,
+                                      style:
+                                          Theme.of(context).textTheme.bodySmall,
                                     ),
                                   ],
                                 ),
                               ),
-                              const Icon(Icons.chevron_right),
+                              PopupMenuButton<_ClassAction>(
+                                key: Key('class-menu-${classInfo.id}'),
+                                tooltip: 'Kelola kelas ${classInfo.name}',
+                                onSelected: (action) =>
+                                    _onClassAction(action, classInfo),
+                                itemBuilder: (context) => const [
+                                  PopupMenuItem(
+                                    value: _ClassAction.edit,
+                                    child: Text('Edit Kelas'),
+                                  ),
+                                  PopupMenuItem(
+                                    value: _ClassAction.delete,
+                                    child: Text('Hapus Kelas'),
+                                  ),
+                                ],
+                              ),
                             ],
                           ),
                         );
@@ -164,26 +203,27 @@ class _TeacherClassesScreenState
   }
 }
 
-/// Dialog buat kelas baru.
+/// Dialog buat atau edit nama kelas.
 ///
 /// StatefulWidget mandiri agar [TextEditingController] hidup selama
 /// animasi buka/tutup dialog dan dibuang tepat saat dialog lepas.
-class _CreateClassDialog extends ConsumerStatefulWidget {
-  const _CreateClassDialog();
+class _ClassFormDialog extends ConsumerStatefulWidget {
+  final ClassInfo? classInfo;
+
+  const _ClassFormDialog({this.classInfo});
 
   @override
-  ConsumerState<_CreateClassDialog> createState() =>
-      _CreateClassDialogState();
+  ConsumerState<_ClassFormDialog> createState() => _ClassFormDialogState();
 }
 
-class _CreateClassDialogState extends ConsumerState<_CreateClassDialog> {
+class _ClassFormDialogState extends ConsumerState<_ClassFormDialog> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _controller;
 
   @override
   void initState() {
     super.initState();
-    _controller = TextEditingController();
+    _controller = TextEditingController(text: widget.classInfo?.name ?? '');
   }
 
   @override
@@ -195,52 +235,136 @@ class _CreateClassDialogState extends ConsumerState<_CreateClassDialog> {
   Future<void> _submit() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
     FocusScope.of(context).unfocus();
-    try {
-      final created = await ref
-          .read(teacherRepositoryProvider)
-          .createClass(_controller.text);
-      if (mounted) Navigator.of(context).pop(created);
-    } on AppException catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(SnackBar(content: Text(e.message)));
-      }
-    }
+    final saved = await ref
+        .read(teacherClassControllerProvider.notifier)
+        .save(_controller.text, classId: widget.classInfo?.id);
+    if (mounted && saved != null) Navigator.of(context).pop(saved);
   }
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Buat Kelas Baru'),
-      content: Form(
-        key: _formKey,
-        child: TextFormField(
-          key: const Key('class-name-field'),
-          controller: _controller,
-          decoration: const InputDecoration(
-            labelText: 'Nama kelas',
-            hintText: 'cth. Matematika 7A',
+    final state = ref.watch(teacherClassControllerProvider);
+    final editing = widget.classInfo != null;
+    return PopScope(
+      canPop: !state.isLoading,
+      child: AlertDialog(
+        title: Text(editing ? 'Edit Kelas' : 'Buat Kelas Baru'),
+        scrollable: true,
+        content: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextFormField(
+                key: const Key('class-name-field'),
+                controller: _controller,
+                enabled: !state.isLoading,
+                decoration: const InputDecoration(
+                  labelText: 'Nama kelas',
+                  hintText: 'cth. Matematika 7A',
+                ),
+                validator: (value) {
+                  if ((value ?? '').trim().isEmpty) {
+                    return 'Nama kelas tidak boleh kosong.';
+                  }
+                  return null;
+                },
+              ),
+              if (state.hasError) _ClassActionError(error: state.error),
+            ],
           ),
-          validator: (value) {
-            if ((value ?? '').trim().isEmpty) {
-              return 'Nama kelas tidak boleh kosong.';
-            }
-            return null;
-          },
+        ),
+        actions: [
+          TextButton(
+            onPressed:
+                state.isLoading ? null : () => Navigator.of(context).pop(),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            key: Key(editing ? 'class-edit-submit' : 'class-create-submit'),
+            onPressed: state.isLoading ? null : _submit,
+            child: Text(state.isLoading
+                ? 'Menyimpan...'
+                : (editing ? 'Simpan' : 'Buat')),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DeleteClassDialog extends ConsumerWidget {
+  final ClassInfo classInfo;
+
+  const _DeleteClassDialog({required this.classInfo});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(teacherClassControllerProvider);
+    return PopScope(
+      canPop: !state.isLoading,
+      child: AlertDialog(
+        title: const Text('Hapus Kelas?'),
+        scrollable: true,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('Kelas "${classInfo.name}" dan seluruh keanggotaannya akan '
+                'dihapus. Progres belajar siswa tetap tersimpan. '
+                'Tindakan ini tidak dapat dibatalkan.'),
+            if (state.hasError) _ClassActionError(error: state.error),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed:
+                state.isLoading ? null : () => Navigator.of(context).pop(),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            key: const Key('class-delete-confirm'),
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+              foregroundColor: Theme.of(context).colorScheme.onError,
+            ),
+            onPressed: state.isLoading
+                ? null
+                : () async {
+                    final deleted = await ref
+                        .read(teacherClassControllerProvider.notifier)
+                        .delete(classInfo.id);
+                    if (context.mounted && deleted) {
+                      Navigator.of(context).pop(true);
+                    }
+                  },
+            child: Text(state.isLoading ? 'Menghapus...' : 'Hapus'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ClassActionError extends StatelessWidget {
+  final Object? error;
+
+  const _ClassActionError({required this.error});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Semantics(
+        liveRegion: true,
+        child: Text(
+          error is AppException
+              ? (error as AppException).message
+              : 'Terjadi kesalahan. Silakan coba lagi.',
+          style: TextStyle(color: Theme.of(context).colorScheme.error),
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Batal'),
-        ),
-        FilledButton(
-          key: const Key('class-create-submit'),
-          onPressed: _submit,
-          child: const Text('Buat'),
-        ),
-      ],
     );
   }
 }

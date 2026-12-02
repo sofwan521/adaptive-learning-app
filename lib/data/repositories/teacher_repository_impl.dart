@@ -83,6 +83,51 @@ class SupabaseTeacherRepository implements TeacherRepository {
   }
 
   @override
+  Future<ClassInfo> updateClass(String classId, String name) async {
+    try {
+      final userId = _userId();
+      final trimmed = name.trim();
+      if (trimmed.isEmpty) {
+        throw const AppException('Nama kelas tidak boleh kosong.');
+      }
+      final rows = await _client
+          .from('classes')
+          .update({'name': trimmed})
+          .eq('id', classId)
+          .eq('teacher_id', userId)
+          .select();
+      if (rows.isEmpty) {
+        throw const AppException(
+          'Kelas tidak ditemukan atau Anda tidak memiliki akses.',
+        );
+      }
+      return ClassInfo.fromRow(Map<String, dynamic>.from(rows.single));
+    } catch (e) {
+      throw mapToAppException(e);
+    }
+  }
+
+  @override
+  Future<void> deleteClass(String classId) async {
+    try {
+      final userId = _userId();
+      final rows = await _client
+          .from('classes')
+          .delete()
+          .eq('id', classId)
+          .eq('teacher_id', userId)
+          .select('id');
+      if (rows.isEmpty) {
+        throw const AppException(
+          'Kelas tidak ditemukan atau Anda tidak memiliki akses.',
+        );
+      }
+    } catch (e) {
+      throw mapToAppException(e);
+    }
+  }
+
+  @override
   Future<ClassReport> classReport(String classId) async {
     try {
       final classRow = await _client
@@ -248,15 +293,12 @@ class SupabaseTeacherRepository implements TeacherRepository {
           .select()
           .inFilter('student_id', studentIds)
           .limit(1000);
-      final conceptRows = await _client
-          .from('concepts')
-          .select('id,tau')
-          .limit(1000);
+      final conceptRows =
+          await _client.from('concepts').select('id,tau').limit(1000);
       final taus = <String, double>{};
       for (final raw in (conceptRows as List)) {
         final row = Map<String, dynamic>.from(raw);
-        taus[row['id'] as String] =
-            (row['tau'] as num? ?? 0).toDouble();
+        taus[row['id'] as String] = (row['tau'] as num? ?? 0).toDouble();
       }
       return rankFailedConcepts(
         sessions: [
@@ -295,8 +337,7 @@ class SupabaseTeacherRepository implements TeacherRepository {
   }
 
   Future<int> _conceptCount() async {
-    final rows =
-        await _client.from('concepts').select('id').limit(1000);
+    final rows = await _client.from('concepts').select('id').limit(1000);
     return (rows as List).length;
   }
 }
