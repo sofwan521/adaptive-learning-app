@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -35,6 +37,9 @@ class FakeTeacherRepository implements TeacherRepository {
   Map<String, List<StudentConceptState>> studentStates;
   final List<String> joinedCodes = [];
   AppException? failure;
+  Future<void>? mutationGate;
+  int updateCalls = 0;
+  int deleteCalls = 0;
 
   FakeTeacherRepository({
     List<ClassInfo>? classList,
@@ -69,6 +74,29 @@ class FakeTeacherRepository implements TeacherRepository {
     );
     classList = [...classList, created];
     return created;
+  }
+
+  @override
+  Future<ClassInfo> updateClass(String classId, String name) async {
+    updateCalls++;
+    await mutationGate;
+    _throwIfFailed();
+    final updated = classList
+        .firstWhere((item) => item.id == classId)
+        .copyWith(name: name.trim());
+    classList = [
+      for (final item in classList)
+        if (item.id == classId) updated else item
+    ];
+    return updated;
+  }
+
+  @override
+  Future<void> deleteClass(String classId) async {
+    deleteCalls++;
+    await mutationGate;
+    _throwIfFailed();
+    classList = classList.where((item) => item.id != classId).toList();
   }
 
   @override
@@ -130,17 +158,15 @@ ClassReport _report() => ClassReport(
         ClassMemberReport(
           studentId: 'siswa-1',
           fullName: 'Siswa Uji',
-          theta: 0.8,
+          percent: 69,
           masteredCount: 1,
-          xp: 140,
           lastActive: DateTime(2026, 10, 12),
         ),
         const ClassMemberReport(
           studentId: 'siswa-2',
           fullName: '',
-          theta: -0.5,
+          percent: 38,
           masteredCount: 0,
-          xp: 20,
         ),
       ],
     );
@@ -220,6 +246,140 @@ class _FakeScheduler implements NotificationScheduler {
 
 void main() {
   group('TeacherClassesScreen', () {
+    const editableClass = ClassInfo(
+      id: 'kelas-1',
+      teacherId: 'guru-1',
+      name: 'Matematika 7A',
+      joinCode: 'AB12CD',
+      memberCount: 2,
+    );
+
+    Future<void> openAction(WidgetTester tester, String label) async {
+      await tester.tap(find.byKey(const Key('class-menu-kelas-1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('edit nama mempertahankan kode dan jumlah siswa',
+        (tester) async {
+      final teacher = FakeTeacherRepository(classList: [editableClass]);
+      await _pump(tester, const TeacherClassesScreen(), teacher: teacher);
+      await openAction(tester, 'Edit Kelas');
+      expect(
+          tester
+              .widget<TextFormField>(find.byKey(const Key('class-name-field')))
+              .controller!
+              .text,
+          editableClass.name);
+      await tester.enterText(
+          find.byKey(const Key('class-name-field')), ' Matematika 8B ');
+      tester.testTextInput.hide();
+      await tester.tap(find.byKey(const Key('class-edit-submit')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Matematika 8B'), findsOneWidget);
+      expect(find.text('Matematika 7A'), findsNothing);
+      expect(teacher.classList.single.joinCode, 'AB12CD');
+      expect(find.textContaining('2 siswa'), findsOneWidget);
+    });
+
+    testWidgets('nama kosong divalidasi dan batal edit tidak mengubah kelas',
+        (tester) async {
+      final teacher = FakeTeacherRepository(classList: [editableClass]);
+      await _pump(tester, const TeacherClassesScreen(), teacher: teacher);
+      await openAction(tester, 'Edit Kelas');
+      await tester.enterText(find.byKey(const Key('class-name-field')), '   ');
+      tester.testTextInput.hide();
+      await tester.tap(find.byKey(const Key('class-edit-submit')));
+      await tester.pumpAndSettle();
+      expect(find.text('Nama kelas tidak boleh kosong.'), findsOneWidget);
+      expect(teacher.updateCalls, 0);
+      await tester.tap(find.text('Batal'));
+      await tester.pumpAndSettle();
+      expect(teacher.classList, [editableClass]);
+    });
+
+    testWidgets('hapus meminta konfirmasi dan batal mempertahankan kelas',
+        (tester) async {
+      final teacher = FakeTeacherRepository(classList: [editableClass]);
+      await _pump(tester, const TeacherClassesScreen(), teacher: teacher);
+      await openAction(tester, 'Hapus Kelas');
+      expect(find.textContaining('Progres belajar siswa tetap tersimpan'),
+          findsOneWidget);
+      expect(teacher.deleteCalls, 0);
+      await tester.tap(find.text('Batal'));
+      await tester.pumpAndSettle();
+      expect(teacher.classList, [editableClass]);
+      expect(teacher.deleteCalls, 0);
+
+      await openAction(tester, 'Hapus Kelas');
+      await tester.tap(find.byKey(const Key('class-delete-confirm')));
+      await tester.pumpAndSettle();
+      expect(teacher.classList, isEmpty);
+      expect(find.textContaining('Belum ada kelas'), findsOneWidget);
+      expect(
+          find.text('Kelas "Matematika 7A" berhasil dihapus.'), findsOneWidget);
+    });
+
+    for (final deleting in [false, true]) {
+      final action = deleting ? 'hapus' : 'edit';
+      testWidgets('gagal $action mempertahankan data dan bisa dicoba lagi',
+          (tester) async {
+        final teacher = FakeTeacherRepository(classList: [editableClass]);
+        await _pump(tester, const TeacherClassesScreen(), teacher: teacher);
+        await openAction(tester, deleting ? 'Hapus Kelas' : 'Edit Kelas');
+        teacher.failure = const AppException(
+            'Tidak ada koneksi internet. Silakan coba lagi.');
+        if (!deleting) {
+          await tester.enterText(
+              find.byKey(const Key('class-name-field')), 'Kelas Baru');
+          tester.testTextInput.hide();
+        }
+        final submit = find.byKey(
+            Key(deleting ? 'class-delete-confirm' : 'class-edit-submit'));
+        await tester.tap(submit);
+        await tester.pumpAndSettle();
+        expect(find.text('Tidak ada koneksi internet. Silakan coba lagi.'),
+            findsOneWidget);
+        expect(teacher.classList, [editableClass]);
+        teacher.failure = null;
+        await tester.tap(submit);
+        await tester.pumpAndSettle();
+        expect(find.byType(AlertDialog), findsNothing);
+        if (deleting) {
+          expect(teacher.classList, isEmpty);
+        } else {
+          expect(find.text('Kelas Baru'), findsOneWidget);
+        }
+      });
+
+      testWidgets('$action mencegah pengiriman ganda saat menunggu',
+          (tester) async {
+        final gate = Completer<void>();
+        final teacher = FakeTeacherRepository(classList: [editableClass])
+          ..mutationGate = gate.future;
+        await _pump(tester, const TeacherClassesScreen(), teacher: teacher);
+        await openAction(tester, deleting ? 'Hapus Kelas' : 'Edit Kelas');
+        final submit = find.byKey(
+            Key(deleting ? 'class-delete-confirm' : 'class-edit-submit'));
+        await tester.tap(submit);
+        await tester.pump();
+        expect(tester.widget<FilledButton>(submit).onPressed, isNull);
+        expect(
+            tester
+                .widget<TextButton>(find.widgetWithText(TextButton, 'Batal'))
+                .onPressed,
+            isNull);
+        await tester.tap(submit);
+        await tester.pump();
+        expect(deleting ? teacher.deleteCalls : teacher.updateCalls, 1);
+        gate.complete();
+        await tester.pumpAndSettle();
+        expect(find.byType(AlertDialog), findsNothing);
+      });
+    }
+
     testWidgets('menampilkan daftar kelas dengan kode dan jumlah',
         (tester) async {
       await _pump(
@@ -248,6 +408,31 @@ void main() {
 
       expect(find.textContaining('Belum ada kelas'), findsOneWidget);
       expect(find.byKey(const Key('class-create-fab')), findsOneWidget);
+    });
+
+    testWidgets('galat memuat kelas bisa dicoba lagi', (tester) async {
+      final teacher = FakeTeacherRepository(
+        classList: const [
+          ClassInfo(
+            id: 'kelas-1',
+            teacherId: 'guru-1',
+            name: 'Matematika 7A',
+            joinCode: 'AB12CD',
+            memberCount: 2,
+          ),
+        ],
+      )..failure = const AppException('Gagal memuat kelas.');
+      await _pump(tester, const TeacherClassesScreen(), teacher: teacher);
+
+      expect(find.text('Gagal memuat kelas.'), findsOneWidget);
+
+      teacher.failure = null;
+      await tester.tap(find.text('Coba lagi'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.text('Matematika 7A'), findsOneWidget);
+      expect(find.text('Gagal memuat kelas.'), findsNothing);
     });
 
     testWidgets('buat kelas memunculkan hasil di daftar', (tester) async {
@@ -279,8 +464,7 @@ void main() {
   });
 
   group('ClassDetailScreen', () {
-    testWidgets('menampilkan siswa, terakhir aktif, dan gagal',
-        (tester) async {
+    testWidgets('menampilkan siswa, terakhir aktif, dan gagal', (tester) async {
       await _pump(
         tester,
         const ClassDetailScreen(classId: 'kelas-1'),

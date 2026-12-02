@@ -80,7 +80,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'Lanjutkan belajarmu di AdaptiLearn',
+                    'Lanjutkan belajarmu di AdaptfiLearn',
                     textAlign: TextAlign.center,
                     style: textTheme.bodyMedium,
                   ),

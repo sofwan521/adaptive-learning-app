@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/error/app_exception.dart';
+import '../../domain/irt/score_scale.dart';
 import '../../domain/models/class_info.dart';
 import '../../domain/models/concept_status.dart';
 import '../../domain/models/quiz_session.dart';
@@ -82,6 +83,51 @@ class SupabaseTeacherRepository implements TeacherRepository {
   }
 
   @override
+  Future<ClassInfo> updateClass(String classId, String name) async {
+    try {
+      final userId = _userId();
+      final trimmed = name.trim();
+      if (trimmed.isEmpty) {
+        throw const AppException('Nama kelas tidak boleh kosong.');
+      }
+      final rows = await _client
+          .from('classes')
+          .update({'name': trimmed})
+          .eq('id', classId)
+          .eq('teacher_id', userId)
+          .select();
+      if (rows.isEmpty) {
+        throw const AppException(
+          'Kelas tidak ditemukan atau Anda tidak memiliki akses.',
+        );
+      }
+      return ClassInfo.fromRow(Map<String, dynamic>.from(rows.single));
+    } catch (e) {
+      throw mapToAppException(e);
+    }
+  }
+
+  @override
+  Future<void> deleteClass(String classId) async {
+    try {
+      final userId = _userId();
+      final rows = await _client
+          .from('classes')
+          .delete()
+          .eq('id', classId)
+          .eq('teacher_id', userId)
+          .select('id');
+      if (rows.isEmpty) {
+        throw const AppException(
+          'Kelas tidak ditemukan atau Anda tidak memiliki akses.',
+        );
+      }
+    } catch (e) {
+      throw mapToAppException(e);
+    }
+  }
+
+  @override
   Future<ClassReport> classReport(String classId) async {
     try {
       final classRow = await _client
@@ -125,7 +171,7 @@ class SupabaseTeacherRepository implements TeacherRepository {
           .inFilter('student_id', studentIds);
       final gamification = await _client
           .from('gamification')
-          .select('student_id,xp,last_active_date')
+          .select('student_id,last_active_date')
           .inFilter('student_id', studentIds);
 
       String byId(List rows, String idKey, String id, String field) {
@@ -135,13 +181,14 @@ class SupabaseTeacherRepository implements TeacherRepository {
         return '';
       }
 
-      double thetaOf(String id) {
+      double percentOf(String id) {
         for (final row in (abilities as List)) {
           if (row['student_id'] == id) {
-            return (row['theta'] as num? ?? 0).toDouble();
+            final theta = (row['theta'] as num? ?? 0).toDouble();
+            return thetaToPercent(theta);
           }
         }
-        return 0;
+        return thetaToPercent(0);
       }
 
       int masteredOf(String id) {
@@ -150,13 +197,6 @@ class SupabaseTeacherRepository implements TeacherRepository {
           if (row['student_id'] == id && row['status'] == 'mastered') count++;
         }
         return count;
-      }
-
-      int xpOf(String id) {
-        for (final row in (gamification as List)) {
-          if (row['student_id'] == id) return row['xp'] as int? ?? 0;
-        }
-        return 0;
       }
 
       DateTime? lastActiveOf(String id) {
@@ -182,9 +222,8 @@ class SupabaseTeacherRepository implements TeacherRepository {
             ClassMemberReport(
               studentId: id,
               fullName: byId(profiles as List, 'id', id, 'full_name'),
-              theta: thetaOf(id),
+              percent: percentOf(id),
               masteredCount: masteredOf(id),
-              xp: xpOf(id),
               lastActive: lastActiveOf(id),
             ),
         ],
@@ -254,15 +293,12 @@ class SupabaseTeacherRepository implements TeacherRepository {
           .select()
           .inFilter('student_id', studentIds)
           .limit(1000);
-      final conceptRows = await _client
-          .from('concepts')
-          .select('id,tau')
-          .limit(1000);
+      final conceptRows =
+          await _client.from('concepts').select('id,tau').limit(1000);
       final taus = <String, double>{};
       for (final raw in (conceptRows as List)) {
         final row = Map<String, dynamic>.from(raw);
-        taus[row['id'] as String] =
-            (row['tau'] as num? ?? 0).toDouble();
+        taus[row['id'] as String] = (row['tau'] as num? ?? 0).toDouble();
       }
       return rankFailedConcepts(
         sessions: [
@@ -301,8 +337,7 @@ class SupabaseTeacherRepository implements TeacherRepository {
   }
 
   Future<int> _conceptCount() async {
-    final rows =
-        await _client.from('concepts').select('id').limit(1000);
+    final rows = await _client.from('concepts').select('id').limit(1000);
     return (rows as List).length;
   }
 }

@@ -15,6 +15,13 @@ abstract class TeacherRepository {
   /// Buat kelas baru (kode gabung dibuat backend).
   Future<ClassInfo> createClass(String name);
 
+  /// Ubah nama kelas milik guru aktif; kode gabung tetap.
+  Future<ClassInfo> updateClass(String classId, String name);
+
+  /// Hapus kelas milik guru aktif beserta keanggotaannya.
+  /// Progres belajar siswa tetap tersimpan.
+  Future<void> deleteClass(String classId);
+
   /// Laporan kemajuan murid satu kelas.
   Future<ClassReport> classReport(String classId);
 
