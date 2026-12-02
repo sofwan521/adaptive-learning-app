@@ -7,7 +7,7 @@ import 'data/datasources/reminder_store.dart';
 import 'data/datasources/supabase_service.dart';
 import 'features/gamification/application/notification_scheduler.dart';
 
-/// Entry point AdaptiLearn.
+/// Entry point AdaptfiLearn.
 ///
 /// Supabase diinisialisasi dari `--dart-define`
 /// (`SUPABASE_URL`, `SUPABASE_ANON_KEY`).
